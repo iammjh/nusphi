@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASCII Photo and Video</title>
+<style>
+:root{
+  color-scheme:light;
+  --desk:#dfe3e1; --panel:#f3f5f3; --ink:#1c2321; --soft:#56605c; --line:#b9c1bd; --ribbon:#b3261e;
+  --mono:Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--desk);color:var(--ink);font:14px/1.45 var(--mono);
+  display:grid;grid-template-columns:minmax(0,1fr) 312px;height:100vh;height:100dvh}
+#stage{display:flex;flex-direction:column;gap:16px;padding:28px;min-width:0;min-height:0}
+#view{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+#transport{display:flex;align-items:center;gap:14px}
+#transport button{min-width:88px}
+#time{white-space:nowrap}
+#stage.over{box-shadow:inset 0 0 0 4px var(--ribbon)}
+#out{max-width:100%;max-height:100%;display:block;touch-action:none;cursor:grab;box-shadow:0 1px 3px #1c232140}
+#out.dragging{cursor:grabbing}
+#empty{max-width:430px;text-align:center}
+#empty h1{font-size:26px;line-height:1.2;margin:0 0 10px;font-weight:700;text-wrap:balance}
+#empty p{margin:0 0 22px;color:var(--soft)}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:22px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:18px}
+button,select{font:inherit;color:inherit;min-height:38px;border:1px solid var(--ink);background:transparent;border-radius:3px;padding:0 12px;cursor:pointer}
+select{width:100%;border-color:var(--line);background:#fff}
+button:hover:not(:disabled){background:#1c232114}
+button.main{background:var(--ribbon);border-color:var(--ribbon);color:#fff;font-weight:700}
+button.main:hover:not(:disabled){background:#8f1d17}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--ribbon);outline-offset:2px}
+label,.field{display:grid;gap:6px}
+.top{display:flex;justify-content:space-between}
+output{color:var(--soft);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--ribbon);margin:0;height:22px}
+input[type=color]{width:100%;height:38px;padding:3px;border:1px solid var(--line);border-radius:3px;background:#fff}
+fieldset{border:0;padding:0;margin:0;display:grid;gap:16px;min-width:0}
+fieldset:disabled{opacity:.5}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.save{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:18px}
+#msg{margin:0;flex-shrink:0;min-height:20px;color:var(--soft);overflow-wrap:anywhere}
+#msg.bad{color:var(--ribbon)}
+@media(max-width:760px){
+  body{grid-template-columns:minmax(0,1fr);height:auto}
+  #stage{height:62vh;padding:16px}
+  aside{border-left:0;border-top:1px solid var(--line)}
+}
+</style>
+</head>
+<body>
+<main id="stage">
+  <div id="view">
+  <div id="empty">
+    <h1>Turn a photo or video into ASCII</h1>
+    <p>Drop a file here, paste a photo, or choose one. It stays on your computer.</p>
+    <button class="main" id="pick1">Choose photo or video</button>
+  </div>
+  <canvas id="out" hidden role="img" aria-label="ASCII version of your picture. Drag to reposition."></canvas>
+  </div>
+  <div id="transport" hidden>
+    <button id="play">Play</button>
+    <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="Position in video">
+    <output id="time"></output>
+  </div>
+</main>
+
+<aside aria-label="Settings">
+  <button id="pick2">Choose photo or video</button>
+  <input type="file" id="file" accept="image/*,video/*,.mov,.m4v" hidden>
+  <p id="msg" role="status"></p>
+  <fieldset id="controls" disabled>
+    <label>Characters
+      <select id="style">
+        <option value="shape">Match shapes (sharpest)</option>
+        <option value="ramp">Match shading (smoother)</option>
+        <option value="classic">Classic  .:-=+*#%@</option>
+        <option value="blocks">Blocks  ░▒▓█</option>
+      </select>
+    </label>
+    <label><span class="top">Characters per line <output></output></span><input type="range" id="cols" min="40" max="300" step="5" value="160"></label>
+    <div class="pair">
+      <label>Crop
+        <select id="crop"><option value="0">Original</option><option value="0.8">Portrait 4:5</option><option value="1">Square</option></select>
+      </label>
+      <label>Paper
+        <select id="paper"><option value="dark">Dark</option><option value="light">Light</option></select>
+      </label>
+    </div>
+    <label><span class="top">Zoom <output></output></span><input type="range" id="zoom" min="1" max="5" step="0.05" value="1"></label>
+    <label><span class="top">Brightness <output></output></span><input type="range" id="bright" min="-50" max="50" value="0"></label>
+    <label><span class="top">Contrast <output></output></span><input type="range" id="contrast" min="-50" max="100" value="10"></label>
+    <label><span class="top">Facial detail <output></output></span><input type="range" id="detail" min="0" max="100" value="40"></label>
+    <div class="pair">
+      <label>Colour
+        <select id="tint"><option value="mono">One colour</option><option value="photo">Original</option></select>
+      </label>
+      <label id="inkWrap">Ink<input type="color" id="ink" value="#f2f0e6"></label>
+    </div>
+    <button type="button" id="reset">Reset settings</button>
+  </fieldset>
+  <div class="save">
+    <button class="main" id="vid" hidden>Save video</button>
+    <button class="main" id="png" disabled>Save PNG</button>
+    <div class="pair"><button id="txt" disabled>Save text</button><button id="copy" disabled>Copy text</button></div>
+  </div>
+</aside>
+
+<script>
+const $ = id => document.getElementById(id);
+const out = $('out'), ctx = out.getContext('2d');
+const FS = 16, FONT = FS + 'px Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace';
+const SX = 3, SY = 5, SUB = SX * SY;            // samples taken inside every character cell
+const PAPER = {dark:'#101413', light:'#f7f5ee'}, INK = {dark:'#f2f0e6', light:'#1c2321'};
+const ASCII = Array.from({length:95}, (_, i) => String.fromCharCode(32 + i)).join('');
+const SETS = {shape:ASCII, ramp:ASCII, classic:' .:-=+*#%@', blocks:' ░▒▓█'};
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+ctx.font = FONT;
+const CW = ctx.measureText('M').width, CH = Math.round(FS * 1.12);
+
+let photo = null, srcW = 0, srcH = 0, video = null, rec = null, levels = null, drawMs = 0;
+let fileName = 'portrait', text = '', cx = .5, cy = .5, view = null, queued = false;
+
+/* Measure how much ink each character really puts in each part of its cell. */
+const glyphs = {};
+function glyphSet(style) {
+  if (glyphs[style]) return glyphs[style];
+  const K = 4, c = document.createElement('canvas');
+  c.width = Math.ceil(CW * K); c.height = CH * K;
+  const g = c.getContext('2d', {willReadFrequently:true});
+  const list = [...SETS[style]].map(ch => {
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
+    g.setTransform(K, 0, 0, K, 0, 0); g.font = FONT; g.textBaseline = 'middle'; g.fillText(ch, 0, CH / 2);
+    const d = g.getImageData(0, 0, c.width, c.height).data, v = new Float32Array(SUB), n = new Float32Array(SUB);
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+      const s = (y * SY / c.height | 0) * SX + (x * SX / c.width | 0);
+      v[s] += d[(y * c.width + x) * 4 + 3] / 255; n[s]++;
+    }
+    let mean = 0;
+    for (let i = 0; i < SUB; i++) { v[i] /= n[i]; mean += v[i] / SUB; }
+    return {ch, v, mean};
+  });
+  const max = Math.max(...list.map(o => o.mean));
+  for (const o of list) { o.mean /= max; for (let i = 0; i < SUB; i++) o.v[i] /= max; }
+  list.sort((a, b) => a.mean - b.mean);
+  // For any shade, the position of the character with the closest amount of ink.
+  list.near = Uint8Array.from({length:1025}, (_, i) => {
+    let b = 0; list.forEach((o, j) => { if (Math.abs(o.mean - i / 1024) < Math.abs(list[b].mean - i / 1024)) b = j; }); return b;
+  });
+  return glyphs[style] = list;
+}
+
+/* Subtract a wide blur so eyes, nose and mouth stand out from the overall lighting. */
+function localContrast(L, w, h, amount) {
+  if (!amount) return L;
+  const r = Math.max(3, Math.round(Math.min(w, h) / 12)), W = w + 1, I = new Float64Array(W * (h + 1));
+  for (let y = 0; y < h; y++) { let s = 0; for (let x = 0; x < w; x++) { s += L[y*w+x]; I[(y+1)*W+x+1] = I[y*W+x+1] + s; } }
+  const o = new Float32Array(L.length);
+  for (let y = 0; y < h; y++) {
+    const a = Math.max(0, y - r), b = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const p = Math.max(0, x - r), q = Math.min(w, x + r + 1);
+      const m = (I[b*W+q] - I[a*W+q] - I[b*W+p] + I[a*W+p]) / ((b - a) * (q - p));
+      o[y*w+x] = L[y*w+x] + amount * (L[y*w+x] - m);
+    }
+  }
+  return o;
+}
+
+/* Shrink in halves: a single big shrink skips pixels in some browsers. */
+const pool = [];
+function scratch(i, w, h, read) {
+  const p = pool[i] ||= (c => ({c, g:c.getContext('2d', {willReadFrequently:read})}))(document.createElement('canvas'));
+  if (p.c.width !== w || p.c.height !== h) { p.c.width = w; p.c.height = h; }
+  return p;
+}
+function sample(sx, sy, sw, sh, w, h, bg) {
+  let src = photo, x = sx, y = sy, cw = sw, ch = sh, i = 1;
+  while (cw > w * 2 && ch > h * 2) {
+    const nw = Math.ceil(cw / 2), nh = Math.ceil(ch / 2), {c, g} = scratch(i++, nw, nh, false);
+    g.fillStyle = bg; g.fillRect(0, 0, nw, nh);
+    g.drawImage(src, x, y, cw, ch, 0, 0, nw, nh);
+    src = c; x = y = 0; cw = nw; ch = nh;
+  }
+  const {g} = scratch(0, w, h, true);
+  g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  g.drawImage(src, x, y, cw, ch, 0, 0, w, h);
+  return g.getImageData(0, 0, w, h).data;
+}
+const tintCanvas = document.createElement('canvas'), tintCtx = tintCanvas.getContext('2d');
+
+function draw() {
+  queued = false;
+  if (!photo) return;
+  const began = performance.now();
+  const style = $('style').value, cols = +$('cols').value, dark = $('paper').value === 'dark';
+  const bg = PAPER[dark ? 'dark' : 'light'], byPhoto = $('tint').value === 'photo';
+
+  const pw = srcW, ph = srcH, ratio = +$('crop').value || pw / ph, zoom = +$('zoom').value;
+  const sw = Math.min(pw, ph * ratio) / zoom, sh = sw / ratio;
+  cx = clamp(cx, sw / 2 / pw, 1 - sw / 2 / pw); cy = clamp(cy, sh / 2 / ph, 1 - sh / 2 / ph);
+  view = {sw, sh};
+  const rows = clamp(Math.round(cols * CW / ratio / CH), 1, 900);
+  const w = cols * SX, h = rows * SY, px = sample(cx * pw - sw / 2, cy * ph - sh / 2, sw, sh, w, h, bg);
+
+  let L = new Float32Array(w * h);
+  for (let i = 0; i < L.length; i++) L[i] = (.2126 * px[i*4] + .7152 * px[i*4+1] + .0722 * px[i*4+2]) / 255;
+  L = localContrast(L, w, h, $('detail').value / 50);
+
+  // Stretch to the full tonal range, ignoring the extreme 1% at each end.
+  const hist = new Uint32Array(2048);          // covers -2 to 3, the furthest local contrast can reach
+  for (let i = 0; i < L.length; i++) hist[clamp((L[i] + 2) * 409.6, 0, 2047) | 0]++;
+  const at = q => { let n = L.length * q, i = 0; while (i < 2047 && (n -= hist[i]) > 0) i++; return i / 409.6 - 2; };
+  let lo = at(.01), hi = at(.99);
+  // While a video runs, let exposure drift slowly instead of flickering from frame to frame.
+  if (levels && video && !video.paused) { lo = levels.lo + (lo - levels.lo) * .12; hi = levels.hi + (hi - levels.hi) * .12; }
+  levels = {lo, hi};
+  const span = Math.max(hi - lo, .02), con = 1 + $('contrast').value / 100, bri = $('bright').value / 100;
+  for (let i = 0; i < L.length; i++) {
+    const v = clamp(((L[i] - lo) / span - .5) * con + .5 + bri, 0, 1);
+    L[i] = dark ? v : 1 - v;
+  }
+
+  const set = glyphSet(style), lines = [], t = new Float32Array(SUB);
+  const ow = Math.round(cols * CW), oh = rows * CH;
+  if (out.width !== ow || out.height !== oh) { out.width = ow; out.height = oh; }
+  ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(0, 0, ow, oh);
+  let tint = null;
+  if (byPhoto) { tintCanvas.width = cols; tintCanvas.height = rows; tint = tintCtx.createImageData(cols, rows); }
+  ctx.font = FONT; ctx.textBaseline = 'middle'; ctx.fillStyle = $('ink').value;
+
+  for (let r = 0; r < rows; r++) {
+    let line = '';
+    for (let c = 0; c < cols; c++) {
+      let mean = 0, R = 0, G = 0, B = 0;
+      for (let y = 0; y < SY; y++) for (let x = 0; x < SX; x++) {
+        const p = (r * SY + y) * w + c * SX + x, v = L[p];
+        t[y * SX + x] = v; mean += v;
+        if (byPhoto) { R += px[p*4]; G += px[p*4+1]; B += px[p*4+2]; }
+      }
+      mean /= SUB;
+      // Follow shapes only where the cell contains an edge; flat areas use pure shading, which avoids banding.
+      let edge = 0;
+      if (style === 'shape') { for (let i = 0; i < SUB; i++) edge += (t[i] - mean) ** 2 / SUB; edge = Math.min(.5, edge * 25); }
+      const mid = set.near[mean * 1024 + .5 | 0];
+      let best = set[mid];
+      if (edge > .01) {
+        // Search outwards from the right shade; stop once tone alone is worse than the best match.
+        let cost = Infinity;
+        for (const step of [-1, 1]) for (let j = step < 0 ? mid : mid + 1; j >= 0 && j < set.length; j += step) {
+          const g = set[j], dm = g.mean - mean;
+          let e = dm * dm * SUB * 3;
+          if (e >= cost) break;
+          for (let i = 0; i < SUB && e < cost; i++) { const d = g.v[i] - dm - t[i]; e += d * d * edge; }
+          if (e < cost) { cost = e; best = g; }
+        }
+      }
+      line += best.ch;
+      if (byPhoto) {
+        R /= SUB; G /= SUB; B /= SUB;
+        // Characters already carry the brightness, so keep the colour itself readable on the paper.
+        const top = Math.max(R, G, B, 1), k = dark ? 1 + .75 * (255 / top - 1) : Math.min(1, 150 / top);
+        const q = (r * cols + c) * 4;
+        tint.data[q] = R * k; tint.data[q+1] = G * k; tint.data[q+2] = B * k; tint.data[q+3] = 255;
+      }
+    }
+    ctx.fillText(line, 0, (r + .5) * CH);
+    lines.push(line.trimEnd());
+  }
+  if (byPhoto) {                               // colour the finished text, one flat colour per cell
+    tintCtx.putImageData(tint, 0, 0);
+    ctx.imageSmoothingEnabled = false; ctx.globalCompositeOperation = 'source-in';
+    ctx.drawImage(tintCanvas, 0, 0, ow, oh);
+  }
+  ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = bg; ctx.fillRect(0, 0, ow, oh);
+  text = lines.join('\n') + '\n';
+  if (rec) rec.paint();
+  drawMs = drawMs * .9 + (performance.now() - began) * .1;
+}
+const redraw = () => { if (!queued) { queued = true; requestAnimationFrame(draw); } };
+
+function say(m, bad) { $('msg').textContent = m; $('msg').className = bad ? 'bad' : ''; }
+
+function load(file) {
+  if (!file || rec) return;
+  if (/^video\//.test(file.type) || /\.(mov|mp4|m4v|webm|mkv|avi)$/i.test(file.name)) return loadVideo(file);
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => {
+    const iw = img.naturalWidth || 1000, ih = img.naturalHeight || 1000, k = Math.min(1, 2400 / Math.max(iw, ih));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(iw * k)); c.height = Math.max(1, Math.round(ih * k));
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    show(c, c.width, c.height, null, file);
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+    say(/\.hei[cf]$/i.test(file.name) ? 'This browser can’t open HEIC photos. Open this page in Safari, or export the photo as JPG.' : 'That file couldn’t be opened. Try a JPG or PNG photo, or an MP4 video.', true);
+  };
+  img.src = url;
+}
+
+function show(source, w, h, vid, file) {
+  if (video) { video.pause(); URL.revokeObjectURL(video.src); video.removeAttribute('src'); video.load(); }
+  photo = source; srcW = w; srcH = h; video = vid; levels = null; drawMs = 0;
+  cx = cy = .5; $('zoom').value = 1; labels();
+  fileName = (file.name || 'portrait').replace(/\.[^.]*$/, '') || 'portrait';
+  $('empty').hidden = true; out.hidden = false; $('controls').disabled = false;
+  for (const b of ['png', 'txt', 'copy']) $(b).disabled = false;
+  $('vid').hidden = $('transport').hidden = !vid;
+  $('png').className = vid ? '' : 'main'; $('png').textContent = vid ? 'Save this frame as PNG' : 'Save PNG';
+  $('pick2').textContent = 'Choose another file';
+  say('Drag the picture to reposition it when zoomed or cropped.');
+  redraw();
+}
+
+function loadVideo(file) {
+  const v = document.createElement('video');
+  v.playsInline = true; v.preload = 'auto';
+  v.onerror = () => { URL.revokeObjectURL(v.src); say('This browser can’t play that video. Try an MP4, or open this page in Safari.', true); };
+  v.onloadeddata = () => {
+    v.onloadeddata = null;
+    if (!v.videoWidth) return v.onerror();
+    if (rec) return URL.revokeObjectURL(v.src);
+    v.onerror = null;
+    show(v, v.videoWidth, v.videoHeight, v, file);
+    v.onplay = v.onpause = v.onended = () => { if (v === video) { transport(); if (!v.paused) tick(v); } };
+    v.onseeked = () => { if (v === video) { levels = null; transport(); redraw(); } };
+    v.ondurationchange = transport; transport();
+  };
+  say('Opening video…');
+  v.src = URL.createObjectURL(file); v.load();
+}
+
+/* Redraw once per video frame for as long as it plays. */
+function tick(v) {
+  const next = () => {
+    v.ticking = false;
+    if (v !== video) return;
+    draw(); transport();
+    if (!v.paused && !v.ended) tick(v);
+  };
+  if (v.ticking) return;
+  v.ticking = true;
+  v.requestVideoFrameCallback ? v.requestVideoFrameCallback(next) : requestAnimationFrame(next);
+}
+const clock = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
+function transport() {
+  if (!video) return;
+  const d = isFinite(video.duration) ? video.duration : 0;
+  $('play').textContent = video.paused || video.ended ? 'Play' : 'Pause';
+  $('seek').max = d || 1; $('seek').value = video.currentTime;
+  $('time').textContent = `${clock(video.currentTime)} / ${clock(d)}`;
+  if (rec) say(`Saving video… ${d ? Math.min(100, video.currentTime / d * 100 | 0) : 0}%. It plays through once, so keep this tab in front.`);
+  else if (!video.paused && drawMs > 45) say('Playback is choppy at this setting. Fewer characters per line will make it smoother.');
+}
+
+/* Save by playing the clip once from the start while recording the ASCII canvas and the original sound. */
+let audio = null;
+async function record() {
+  const type = ['video/mp4;codecs=avc1.640033,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
+    .find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+  if (!type) return say('This browser can’t save video. Try the latest Chrome or Safari.', true);
+  const v = video, job = rec = {paint() {}, cancelled:false};
+  lock(true); v.pause();
+  let recorder = null, sound = null, stream = null;
+  try {
+    // Move to the start before recording so the first saved frame is the right one.
+    if (v.currentTime > 0) await new Promise(done => { v.addEventListener('seeked', done, {once:true}); v.currentTime = 0; });
+    levels = null;
+    const k = Math.min(1, 1920 / Math.max(out.width, out.height)), c = document.createElement('canvas');
+    c.width = Math.max(2, Math.round(out.width * k / 2) * 2); c.height = Math.max(2, Math.round(out.height * k / 2) * 2);
+    const g = c.getContext('2d', {alpha:false}); g.imageSmoothingQuality = 'high';
+    job.paint = () => g.drawImage(out, 0, 0, c.width, c.height);
+    draw();
+    stream = c.captureStream(30);
+    audio ||= new AudioContext(); await audio.resume();
+    v.node ||= audio.createMediaElementSource(v);
+    sound = audio.createMediaStreamDestination();
+    v.node.disconnect(); v.node.connect(sound);       // silent on the speakers while saving
+    stream.addTrack(sound.stream.getAudioTracks()[0]);
+    const parts = [];
+    recorder = new MediaRecorder(stream, {mimeType:type, videoBitsPerSecond:16e6, audioBitsPerSecond:192e3});
+    recorder.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    const stopped = new Promise((done, fail) => { recorder.onstop = done; recorder.onerror = e => fail(e.error || Error('recorder')); });
+    const finished = new Promise(done => { job.finish = done; v.addEventListener('ended', done, {once:true}); });
+    job.visibility = () => {
+      if (document.hidden) { v.pause(); if (recorder.state === 'recording') recorder.pause(); }
+      else { if (recorder.state === 'paused') recorder.resume(); v.play(); }
+    };
+    recorder.start(1000);
+    if (!job.cancelled) await v.play();
+    document.addEventListener('visibilitychange', job.visibility);
+    await Promise.race([finished, stopped]);
+    if (recorder.state !== 'inactive') recorder.stop();
+    await stopped;
+    rec = null;
+    if (job.cancelled) say('Cancelled. Nothing was saved.');
+    else save(new Blob(parts, {type:type.split(';')[0]}), type.startsWith('video/mp4') ? 'mp4' : 'webm');
+  } catch (e) {
+    console.error(e);
+    say('The video couldn’t be saved. Try fewer characters per line.', true);
+  } finally {
+    rec = null;
+    document.removeEventListener('visibilitychange', job.visibility);
+    v.pause();
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (v.node) { v.node.disconnect(); v.node.connect(audio.destination); }
+    lock(false); transport();
+  }
+}
+function lock(on) {
+  $('controls').disabled = on;
+  for (const b of ['pick2', 'play', 'seek', 'png', 'txt', 'copy']) $(b).disabled = on;
+  $('vid').textContent = on ? 'Cancel' : 'Save video';
+}
+$('vid').onclick = () => { if (!rec) record(); else { rec.cancelled = true; if (rec.finish) rec.finish(); } };
+$('play').onclick = () => {
+  if (!video.paused) return video.pause();
+  if (audio) audio.resume();
+  video.play().catch(() => say('The browser blocked playback. Press Play again.', true));
+};
+$('seek').oninput = e => { video.currentTime = +e.target.value; };
+
+function labels() { $('controls').querySelectorAll('input[type=range]').forEach(i => i.parentNode.querySelector('output').textContent = i.id === 'zoom' ? (+i.value).toFixed(2) + '×' : i.value); }
+function sync() { labels(); $('inkWrap').style.visibility = $('tint').value === 'photo' ? 'hidden' : ''; }
+
+$('pick1').onclick = $('pick2').onclick = () => $('file').click();
+$('file').onchange = e => { load(e.target.files[0]); e.target.value = ''; };
+$('controls').addEventListener('input', e => {
+  if (e.target.id === 'paper') $('ink').value = INK[e.target.value];
+  sync(); redraw();
+});
+$('reset').onclick = () => {
+  $('controls').querySelectorAll('input').forEach(i => i.value = i.defaultValue);
+  $('controls').querySelectorAll('select').forEach(s => s.selectedIndex = 0);
+  cx = cy = .5; sync(); redraw();
+};
+
+addEventListener('dragover', e => { e.preventDefault(); $('stage').classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('stage').classList.remove('over'); });
+addEventListener('drop', e => { e.preventDefault(); $('stage').classList.remove('over'); load(e.dataTransfer.files[0]); });
+addEventListener('paste', e => load([...e.clipboardData.files][0]));
+
+let drag = null;
+out.onpointerdown = e => { if (rec) return; drag = {x:e.clientX, y:e.clientY, cx, cy}; out.setPointerCapture(e.pointerId); out.classList.add('dragging'); };
+out.onpointermove = e => {
+  if (!drag || !view) return;
+  const b = out.getBoundingClientRect();
+  cx = drag.cx - (e.clientX - drag.x) / b.width * view.sw / srcW;
+  cy = drag.cy - (e.clientY - drag.y) / b.height * view.sh / srcH;
+  redraw();
+};
+out.onpointerup = out.onpointercancel = () => { drag = null; out.classList.remove('dragging'); };
+
+function save(blob, ext) {
+  if (!blob) return say('The picture couldn’t be saved. Try fewer characters per line.', true);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${fileName}-ascii.${ext}`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  say(`Saved ${a.download}`);
+}
+$('png').onclick = () => out.toBlob(b => save(b, 'png'));
+$('txt').onclick = () => save(new Blob([text], {type:'text/plain;charset=utf-8'}), 'txt');
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(text); say('Copied. Paste it somewhere with a monospaced font.'); }
+  catch { say('The browser blocked copying. Use Save text instead.', true); }
+};
+sync();
+</script>
+</body>
+</html>
